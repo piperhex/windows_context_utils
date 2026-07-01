@@ -53,6 +53,13 @@ struct ContextItemInput {
     disabled: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExplorerContextMenuSettings {
+    classic_enabled: bool,
+    registry_path: String,
+}
+
 #[tauri::command]
 fn list_context_items() -> Result<Vec<ContextItem>, String> {
     platform::list_context_items()
@@ -73,6 +80,19 @@ fn set_context_item_enabled(location: RegistryLocation, enabled: bool) -> Result
     platform::set_context_item_enabled(location, enabled)
 }
 
+#[tauri::command]
+fn get_explorer_context_menu_settings() -> Result<ExplorerContextMenuSettings, String> {
+    platform::get_explorer_context_menu_settings()
+}
+
+#[tauri::command]
+fn set_explorer_context_menu_classic(
+    enabled: bool,
+    restart_explorer: bool,
+) -> Result<ExplorerContextMenuSettings, String> {
+    platform::set_explorer_context_menu_classic(enabled, restart_explorer)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -81,7 +101,9 @@ pub fn run() {
             list_context_items,
             save_context_item,
             delete_context_item,
-            set_context_item_enabled
+            set_context_item_enabled,
+            get_explorer_context_menu_settings,
+            set_explorer_context_menu_classic
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -89,7 +111,7 @@ pub fn run() {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{ContextItem, ContextItemInput, RegistryLocation};
+    use super::{ContextItem, ContextItemInput, ExplorerContextMenuSettings, RegistryLocation};
     use base64::{engine::general_purpose, Engine as _};
     use std::collections::{BTreeSet, HashMap, HashSet};
     use std::env;
@@ -97,7 +119,10 @@ mod platform {
     use std::fs;
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
     use std::ptr;
+    use std::thread;
+    use std::time::Duration;
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
         SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
@@ -128,6 +153,11 @@ mod platform {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Blocked";
     const COMMAND_STORE_SHELL: &str =
         "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell";
+    const CLASSIC_CONTEXT_MENU_CLSID: &str = "{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
+    const CLASSIC_CONTEXT_MENU_PATH: &str =
+        "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
+    const CLASSIC_CONTEXT_MENU_INPROC_PATH: &str =
+        "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32";
 
     struct RegistryRoot {
         hive: &'static str,
@@ -301,6 +331,34 @@ mod platform {
 
         notify_shell();
         Ok(())
+    }
+
+    pub fn get_explorer_context_menu_settings() -> Result<ExplorerContextMenuSettings, String> {
+        Ok(read_explorer_context_menu_settings())
+    }
+
+    pub fn set_explorer_context_menu_classic(
+        enabled: bool,
+        restart_explorer: bool,
+    ) -> Result<ExplorerContextMenuSettings, String> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
+        if enabled {
+            let (inproc_key, _) = hkcu
+                .create_subkey(CLASSIC_CONTEXT_MENU_INPROC_PATH)
+                .map_err(|error| format!("启用经典右键菜单失败，无法创建注册表项: {error}"))?;
+            set_default_string(&inproc_key, "")?;
+        } else {
+            delete_key_if_exists(&hkcu, CLASSIC_CONTEXT_MENU_PATH)?;
+        }
+
+        notify_shell();
+
+        if restart_explorer {
+            restart_explorer_process()?;
+        }
+
+        Ok(read_explorer_context_menu_settings())
     }
 
     fn class_roots_read() -> Vec<RegistryRoot> {
@@ -2147,6 +2205,40 @@ mod platform {
         }
     }
 
+    fn read_explorer_context_menu_settings() -> ExplorerContextMenuSettings {
+        let classic_enabled = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(CLASSIC_CONTEXT_MENU_INPROC_PATH, KEY_READ)
+            .is_ok();
+
+        ExplorerContextMenuSettings {
+            classic_enabled,
+            registry_path: format!(
+                "HKCU\\Software\\Classes\\CLSID\\{CLASSIC_CONTEXT_MENU_CLSID}\\InprocServer32"
+            ),
+        }
+    }
+
+    fn restart_explorer_process() -> Result<(), String> {
+        Command::new("taskkill")
+            .args(["/F", "/IM", "explorer.exe"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|error| format!("重启 Explorer 失败，无法结束 explorer.exe: {error}"))?;
+
+        thread::sleep(Duration::from_millis(600));
+
+        Command::new("explorer.exe")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("重启 Explorer 失败，无法启动 explorer.exe: {error}"))?;
+
+        Ok(())
+    }
+
     fn wide_path(path: &Path) -> Vec<u16> {
         path.as_os_str()
             .encode_wide()
@@ -2168,7 +2260,7 @@ mod platform {
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
-    use super::{ContextItem, ContextItemInput, RegistryLocation};
+    use super::{ContextItem, ContextItemInput, ExplorerContextMenuSettings, RegistryLocation};
 
     pub fn list_context_items() -> Result<Vec<ContextItem>, String> {
         Err("此工具当前只支持 Windows 资源管理器右键菜单".to_string())
@@ -2186,6 +2278,17 @@ mod platform {
         _location: RegistryLocation,
         _enabled: bool,
     ) -> Result<(), String> {
+        Err("此工具当前只支持 Windows 资源管理器右键菜单".to_string())
+    }
+
+    pub fn get_explorer_context_menu_settings() -> Result<ExplorerContextMenuSettings, String> {
+        Err("此工具当前只支持 Windows 资源管理器右键菜单".to_string())
+    }
+
+    pub fn set_explorer_context_menu_classic(
+        _enabled: bool,
+        _restart_explorer: bool,
+    ) -> Result<ExplorerContextMenuSettings, String> {
         Err("此工具当前只支持 Windows 资源管理器右键菜单".to_string())
     }
 }

@@ -32,6 +32,11 @@ body,
   overflow: hidden;
 }
 
+#app > .ant-app {
+  width: 100%;
+  height: 100%;
+}
+
 body {
   background: var(--bg);
 }
@@ -53,6 +58,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 22px;
+  height: 100%;
   min-height: 0;
   padding: 22px 16px;
   overflow: hidden;
@@ -167,39 +173,42 @@ body {
   min-width: 0;
 }
 
+.toolbar-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toolbar-heading h2.ant-typography {
+  margin: 0;
+  color: var(--text);
+  font-size: 20px;
+}
+
+.toolbar-heading .ant-typography {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .search-input {
   flex: 1;
   min-width: 280px;
   max-width: 720px;
 }
 
-.scope-filter {
-  flex: 0 0 auto;
-}
-
-.scope-filter .ant-typography {
-  color: #42535c;
-  font-size: 13px;
-  font-weight: 720;
-  white-space: nowrap;
-}
-
-.scope-select {
-  width: 240px;
-}
-
 .workspace.ant-layout-content {
   display: grid;
   grid-template-columns: minmax(360px, 430px) minmax(0, 1fr);
   gap: 18px;
+  flex: 1;
   min-height: 0;
-  height: 100%;
   padding: 18px;
   overflow: hidden;
 }
 
 .list-panel,
-.editor-panel {
+.editor-panel,
+.settings-panel {
   min-width: 0;
   min-height: 0;
   border-color: var(--line);
@@ -208,7 +217,8 @@ body {
 }
 
 .list-panel.ant-card,
-.editor-panel.ant-card {
+.editor-panel.ant-card,
+.settings-panel.ant-card {
   display: flex;
   flex-direction: column;
 }
@@ -218,6 +228,11 @@ body {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+.list-panel > .ant-card-body {
+  display: flex;
+  flex-direction: column;
 }
 
 .editor-panel > .ant-card-body {
@@ -232,11 +247,120 @@ body {
   font-weight: 700;
 }
 
+.list-panel .ant-card-head-title {
+  min-width: 0;
+  padding: 9px 0;
+}
+
+.list-panel .ant-card-extra {
+  padding: 9px 0;
+}
+
+.list-title-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.list-title-text {
+  flex: 0 0 auto;
+}
+
+.list-scope-select {
+  flex: 1 1 176px;
+  min-width: 156px;
+  max-width: 220px;
+}
+
+.settings-workspace.ant-layout-content {
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+  overflow: auto;
+}
+
+.settings-panel {
+  max-width: 880px;
+}
+
+.settings-content {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+}
+
+.settings-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.mode-segmented.ant-segmented {
+  min-width: min(100%, 320px);
+}
+
+.settings-actions.ant-space {
+  justify-content: flex-end;
+}
+
 .item-list {
-  height: 100%;
+  flex: 1;
   min-height: 0;
   padding: 10px;
   overflow: auto;
+}
+
+.list-panel .ant-spin,
+.list-panel .ant-spin-nested-loading,
+.list-panel .ant-spin-container {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.filter-menu.ant-menu,
+.item-list,
+.editor-panel > .ant-card-body,
+.create-form.editor-form {
+  scrollbar-color: rgba(8, 125, 143, 0.48) rgba(220, 228, 232, 0.7);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.filter-menu.ant-menu::-webkit-scrollbar,
+.item-list::-webkit-scrollbar,
+.editor-panel > .ant-card-body::-webkit-scrollbar,
+.create-form.editor-form::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.filter-menu.ant-menu::-webkit-scrollbar-track,
+.item-list::-webkit-scrollbar-track,
+.editor-panel > .ant-card-body::-webkit-scrollbar-track,
+.create-form.editor-form::-webkit-scrollbar-track {
+  background: rgba(220, 228, 232, 0.7);
+  border-radius: 999px;
+}
+
+.filter-menu.ant-menu::-webkit-scrollbar-thumb,
+.item-list::-webkit-scrollbar-thumb,
+.editor-panel > .ant-card-body::-webkit-scrollbar-thumb,
+.create-form.editor-form::-webkit-scrollbar-thumb {
+  background: rgba(8, 125, 143, 0.48);
+  border: 2px solid rgba(220, 228, 232, 0.7);
+  border-radius: 999px;
+}
+
+.filter-menu.ant-menu::-webkit-scrollbar-thumb:hover,
+.item-list::-webkit-scrollbar-thumb:hover,
+.editor-panel > .ant-card-body::-webkit-scrollbar-thumb:hover,
+.create-form.editor-form::-webkit-scrollbar-thumb:hover {
+  background: rgba(8, 125, 143, 0.68);
 }
 
 .item-list .ant-list-items {
@@ -334,6 +458,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 18px;
   min-width: 0;
   padding-bottom: 14px;
@@ -351,6 +476,11 @@ body {
   font-size: 22px;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+.editor-actions.ant-space {
+  flex: 0 0 auto;
+  justify-content: flex-end;
 }
 
 .registry-path.ant-typography {
@@ -413,10 +543,39 @@ body {
   white-space: normal;
 }
 
-.form-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+.empty-editor {
+  height: 100%;
+  place-items: center;
+  align-content: center;
+}
+
+.create-modal .ant-modal-content {
+  padding: 0;
+  overflow: hidden;
+}
+
+.create-modal .ant-modal-body {
+  padding: 0;
+}
+
+.create-modal .ant-modal-close {
+  top: 16px;
+  inset-inline-end: 16px;
+}
+
+.create-form.editor-form {
+  max-height: min(78vh, 760px);
+  padding: 20px 22px 22px;
+  overflow: auto;
+}
+
+.create-form .editor-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -20px -22px 0;
+  padding: 20px 54px 14px 22px;
+  background: var(--panel);
 }
 
 .breakable {
@@ -488,14 +647,5 @@ body {
 
   .search-input {
     max-width: none;
-  }
-
-  .scope-filter {
-    width: 100%;
-  }
-
-  .scope-select {
-    flex: 1;
-    width: auto;
   }
 }

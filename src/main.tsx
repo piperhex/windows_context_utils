@@ -14,6 +14,7 @@ import {
   FolderOpenOutlined,
   FolderOutlined,
   InboxOutlined,
+  MenuOutlined,
   PictureOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -21,6 +22,7 @@ import {
   SaveOutlined,
   SearchOutlined,
   SendOutlined,
+  SettingOutlined,
   ShopOutlined,
   StopOutlined,
   ToolOutlined,
@@ -41,7 +43,9 @@ import {
   Layout,
   List,
   Menu,
+  Modal,
   Select,
+  Segmented,
   Space,
   Spin,
   Tag,
@@ -56,6 +60,8 @@ import "./styles.css";
 type TargetKind = string;
 type Position = "" | "Top" | "Bottom";
 type TargetScopeFilter = "all" | string;
+type ActiveView = "manager" | "settings";
+type ExplorerContextMenuMode = "default" | "classic";
 
 interface RegistryLocation {
   hive: string;
@@ -102,6 +108,11 @@ interface ContextItemInput {
   position: Position;
   extended: boolean;
   disabled: boolean;
+}
+
+interface ExplorerContextMenuSettings {
+  classicEnabled: boolean;
+  registryPath: string;
 }
 
 declare global {
@@ -234,6 +245,13 @@ function normalizeFormValue(form: ContextItemInput): ContextItemInput {
   };
 }
 
+function validateFormValue(form: ContextItemInput): string | null {
+  if (!form.label.trim()) return "请输入菜单名称";
+  if (!form.executablePath.trim()) return "请选择程序或输入命令";
+  if (form.targetKind === "extension" && !form.targetValue.trim()) return "请输入扩展名";
+  return null;
+}
+
 function fallbackIconForItem(item: ContextItem): ReactNode {
   if (item.itemType === "shellex") return <ApiOutlined />;
   if (item.itemType === "shellNew") return <FileAddOutlined />;
@@ -260,18 +278,123 @@ function detailValue(value: string, mono = false): ReactNode {
   return <span className={mono ? "breakable mono" : "breakable"}>{value}</span>;
 }
 
+interface SettingsPageProps {
+  notify: (text: string, tone?: "info" | "success" | "error") => void;
+  requireTauriRuntime: () => boolean;
+}
+
+function SettingsPage({ notify, requireTauriRuntime }: SettingsPageProps): ReactNode {
+  const [settings, setSettings] = useState<ExplorerContextMenuSettings | null>(null);
+  const [mode, setMode] = useState<ExplorerContextMenuMode>("default");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const currentMode: ExplorerContextMenuMode = settings?.classicEnabled ? "classic" : "default";
+  const hasPendingChange = Boolean(settings && mode !== currentMode);
+
+  const loadSettings = useCallback(async () => {
+    if (!requireTauriRuntime()) return;
+
+    setLoading(true);
+    try {
+      const next = await invoke<ExplorerContextMenuSettings>("get_explorer_context_menu_settings");
+      setSettings(next);
+      setMode(next.classicEnabled ? "classic" : "default");
+    } catch (error) {
+      notify(String(error), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [notify, requireTauriRuntime]);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const applySettings = useCallback(async () => {
+    if (!requireTauriRuntime()) return;
+
+    setSaving(true);
+    try {
+      const next = await invoke<ExplorerContextMenuSettings>("set_explorer_context_menu_classic", {
+        enabled: mode === "classic",
+        restartExplorer: true
+      });
+      setSettings(next);
+      setMode(next.classicEnabled ? "classic" : "default");
+      notify(next.classicEnabled ? "已启用经典完整右键菜单" : "已恢复 Win11 默认右键菜单", "success");
+    } catch (error) {
+      notify(String(error), "error");
+    } finally {
+      setSaving(false);
+    }
+  }, [mode, notify, requireTauriRuntime]);
+
+  return (
+    <Content className="settings-workspace">
+      <Card className="settings-panel" styles={{ body: { padding: 0 } }}>
+        <div className="settings-content">
+          <div className="editor-head">
+            <div>
+              <Title level={2}>Windows 11 右键菜单</Title>
+              <Text className="registry-path">
+                {settings?.registryPath ??
+                  "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32"}
+              </Text>
+            </div>
+            <Tag color={settings?.classicEnabled ? "blue" : "default"}>
+              {settings ? (settings.classicEnabled ? "经典完整" : "Win11 默认") : "未读取"}
+            </Tag>
+          </div>
+
+          <div className="settings-control-row">
+            <Segmented
+              className="mode-segmented"
+              disabled={!settings || loading || saving}
+              options={[
+                { label: "Win11 默认", value: "default" },
+                { label: "经典完整", value: "classic" }
+              ]}
+              value={mode}
+              onChange={(value) => setMode(value as ExplorerContextMenuMode)}
+            />
+            <Space className="settings-actions" wrap>
+              <Tooltip title="刷新">
+                <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void loadSettings()} />
+              </Tooltip>
+              <Button
+                disabled={!hasPendingChange}
+                icon={mode === "classic" ? <MenuOutlined /> : <WindowsOutlined />}
+                loading={saving}
+                type="primary"
+                onClick={() => void applySettings()}
+              >
+                应用并重启 Explorer
+              </Button>
+            </Space>
+          </div>
+        </div>
+      </Card>
+    </Content>
+  );
+}
+
 function ContextMenuManager(): ReactNode {
   const { message, modal } = AntApp.useApp();
   const runtimeNoticeShownRef = useRef(false);
   const selectedIdRef = useRef("");
   const [items, setItems] = useState<ContextItem[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [activeView, setActiveView] = useState<ActiveView>("manager");
   const [filterId, setFilterId] = useState<FilterId>("all");
   const [targetScope, setTargetScope] = useState<TargetScopeFilter>("all");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState<ContextItemInput>(() => createBlankForm());
   const [dirty, setDirty] = useState(false);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [newForm, setNewForm] = useState<ContextItemInput>(() => createBlankForm());
+  const [newDirty, setNewDirty] = useState(false);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -280,6 +403,7 @@ function ContextMenuManager(): ReactNode {
   const selectedItem = useMemo(() => items.find((item) => item.id === selectedId), [items, selectedId]);
 
   const previewCommand = useMemo(() => buildLocalPreview(form), [form]);
+  const newPreviewCommand = useMemo(() => buildLocalPreview(newForm), [newForm]);
 
   const scopeOptions = useMemo(() => {
     const options = new Map<string, { key: string; label: string; count: number; order: number }>();
@@ -306,6 +430,33 @@ function ContextMenuManager(): ReactNode {
       return a.label.localeCompare(b.label, "zh-Hans-CN");
     });
   }, [items]);
+
+  const scopeSelectOptions = useMemo(
+    () => [
+      { value: "all", label: `全部范围 (${items.length})` },
+      ...scopeOptions.map((option) => ({
+        value: option.key,
+        label: `${option.label} (${option.count})`
+      }))
+    ],
+    [items.length, scopeOptions]
+  );
+
+  const sidebarItems = useMemo(
+    () => [
+      ...filters.map((filter) => ({
+        key: filter.id,
+        icon: filter.icon,
+        label: filter.label
+      })),
+      {
+        key: "settings",
+        icon: <SettingOutlined />,
+        label: "设置"
+      }
+    ],
+    []
+  );
 
   const filteredItems = useMemo(() => {
     const lowered = query.trim().toLowerCase();
@@ -414,6 +565,11 @@ function ContextMenuManager(): ReactNode {
     setDirty(true);
   }, []);
 
+  const updateNewForm = useCallback((patch: Partial<ContextItemInput>) => {
+    setNewForm((current) => ({ ...current, ...patch }));
+    setNewDirty(true);
+  }, []);
+
   const chooseItem = useCallback((item: ContextItem) => {
     setSelectedId(item.id);
     selectedIdRef.current = item.id;
@@ -422,10 +578,9 @@ function ContextMenuManager(): ReactNode {
   }, []);
 
   const createNewItem = useCallback(() => {
-    setSelectedId("");
-    selectedIdRef.current = "";
-    setForm(createBlankForm());
-    setDirty(false);
+    setNewForm(createBlankForm());
+    setNewDirty(false);
+    setCreateModalOpen(true);
   }, []);
 
   const resetForm = useCallback(() => {
@@ -433,6 +588,54 @@ function ContextMenuManager(): ReactNode {
     setForm(item ? formFromItem(item) : createBlankForm());
     setDirty(false);
   }, [items, selectedId]);
+
+  const resetNewForm = useCallback(() => {
+    setNewForm(createBlankForm());
+    setNewDirty(false);
+  }, []);
+
+  const saveFormValue = useCallback(
+    async (
+      input: ContextItemInput,
+      options: {
+        currentItem?: ContextItem;
+        onNormalized: (normalized: ContextItemInput) => void;
+        onSaved?: (savedItem: ContextItem) => void;
+      }
+    ): Promise<boolean> => {
+      if (!requireTauriRuntime()) return false;
+
+      if (options.currentItem && !isEditableShell(options.currentItem)) {
+        notify("这个系统项不能用普通命令表单保存", "error");
+        return false;
+      }
+
+      const normalized = normalizeFormValue(input);
+      const validationError = validateFormValue(normalized);
+
+      if (validationError) {
+        notify(validationError, "error");
+        return false;
+      }
+
+      options.onNormalized(normalized);
+
+      try {
+        const saved = await invoke<ContextItem>("save_context_item", { input: normalized });
+        const nextItems = await loadItems(saved.id);
+        const savedItem = nextItems.find((item) => item.id === saved.id) ?? saved;
+        setSelectedId(saved.id);
+        selectedIdRef.current = saved.id;
+        options.onSaved?.(savedItem);
+        notify("已保存", "success");
+        return true;
+      } catch (error) {
+        notify(String(error), "error");
+        return false;
+      }
+    },
+    [loadItems, notify, requireTauriRuntime]
+  );
 
   const saveItem = useCallback(async () => {
     if (!requireTauriRuntime()) return;
@@ -442,36 +645,30 @@ function ContextMenuManager(): ReactNode {
       return;
     }
 
-    const normalized = normalizeFormValue(form);
+    const saved = await saveFormValue(form, {
+      currentItem: selectedItem,
+      onNormalized: setForm,
+      onSaved: (savedItem) => {
+        setForm(formFromItem(savedItem));
+      }
+    });
 
-    if (!normalized.label.trim()) {
-      notify("请输入菜单名称", "error");
-      return;
-    }
-    if (!normalized.executablePath.trim()) {
-      notify("请选择程序或输入命令", "error");
-      return;
-    }
-    if (normalized.targetKind === "extension" && !normalized.targetValue.trim()) {
-      notify("请输入扩展名", "error");
-      return;
-    }
-
-    setForm(normalized);
-
-    try {
-      const saved = await invoke<ContextItem>("save_context_item", { input: normalized });
-      const nextItems = await loadItems(saved.id);
-      const savedItem = nextItems.find((item) => item.id === saved.id) ?? saved;
-      setForm(formFromItem(savedItem));
-      setSelectedId(saved.id);
-      selectedIdRef.current = saved.id;
+    if (saved) {
       setDirty(false);
-      notify("已保存", "success");
-    } catch (error) {
-      notify(String(error), "error");
     }
-  }, [form, loadItems, notify, requireTauriRuntime, selectedItem]);
+  }, [form, notify, requireTauriRuntime, saveFormValue, selectedItem]);
+
+  const saveNewItem = useCallback(async () => {
+    const saved = await saveFormValue(newForm, {
+      onNormalized: setNewForm
+    });
+
+    if (saved) {
+      setCreateModalOpen(false);
+      setNewForm(createBlankForm());
+      setNewDirty(false);
+    }
+  }, [newForm, saveFormValue]);
 
   const deleteItem = useCallback(() => {
     if (!requireTauriRuntime()) return;
@@ -522,40 +719,160 @@ function ContextMenuManager(): ReactNode {
     }
   }, [loadItems, notify, requireTauriRuntime, selectedItem]);
 
+  const chooseProgramFor = useCallback(
+    async (currentIcon: string, update: (patch: Partial<ContextItemInput>) => void) => {
+      if (!requireTauriRuntime()) return;
+
+      const path = await open({
+        multiple: false,
+        directory: false,
+        filters: [
+          { name: "可执行文件", extensions: ["exe", "bat", "cmd", "ps1", "lnk"] },
+          { name: "所有文件", extensions: ["*"] }
+        ]
+      });
+      if (typeof path !== "string") return;
+
+      update({
+        executablePath: path,
+        icon: currentIcon || path
+      });
+    },
+    [requireTauriRuntime]
+  );
+
+  const chooseIconFor = useCallback(
+    async (update: (patch: Partial<ContextItemInput>) => void) => {
+      if (!requireTauriRuntime()) return;
+
+      const path = await open({
+        multiple: false,
+        directory: false,
+        filters: [
+          { name: "图标来源", extensions: ["ico", "exe", "dll"] },
+          { name: "所有文件", extensions: ["*"] }
+        ]
+      });
+      if (typeof path !== "string") return;
+
+      update({ icon: path });
+    },
+    [requireTauriRuntime]
+  );
+
   const chooseProgram = useCallback(async () => {
-    if (!requireTauriRuntime()) return;
-
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters: [
-        { name: "可执行文件", extensions: ["exe", "bat", "cmd", "ps1", "lnk"] },
-        { name: "所有文件", extensions: ["*"] }
-      ]
-    });
-    if (typeof path !== "string") return;
-
-    updateForm({
-      executablePath: path,
-      icon: form.icon || path
-    });
-  }, [form.icon, requireTauriRuntime, updateForm]);
+    await chooseProgramFor(form.icon, updateForm);
+  }, [chooseProgramFor, form.icon, updateForm]);
 
   const chooseIcon = useCallback(async () => {
-    if (!requireTauriRuntime()) return;
+    await chooseIconFor(updateForm);
+  }, [chooseIconFor, updateForm]);
 
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters: [
-        { name: "图标来源", extensions: ["ico", "exe", "dll"] },
-        { name: "所有文件", extensions: ["*"] }
-      ]
-    });
-    if (typeof path !== "string") return;
+  const chooseNewProgram = useCallback(async () => {
+    await chooseProgramFor(newForm.icon, updateNewForm);
+  }, [chooseProgramFor, newForm.icon, updateNewForm]);
 
-    updateForm({ icon: path });
-  }, [requireTauriRuntime, updateForm]);
+  const chooseNewIcon = useCallback(async () => {
+    await chooseIconFor(updateNewForm);
+  }, [chooseIconFor, updateNewForm]);
+
+  const renderFormFields = (
+    currentForm: ContextItemInput,
+    update: (patch: Partial<ContextItemInput>) => void,
+    commandPreview: string,
+    onChooseProgram: () => void,
+    onChooseIcon: () => void
+  ) => (
+    <>
+      <div className="form-grid">
+        <Form.Item label="菜单名称" required>
+          <Input
+            placeholder="例如：用 VS Code 打开"
+            value={currentForm.label}
+            onChange={(event) => update({ label: event.target.value })}
+          />
+        </Form.Item>
+        <Form.Item label="目标范围">
+          <Select
+            options={targetOptions.map((option) => ({ value: option.kind, label: option.label }))}
+            value={currentForm.targetKind}
+            onChange={(value) => update({ targetKind: value })}
+          />
+        </Form.Item>
+        {currentForm.targetKind === "extension" ? (
+          <Form.Item label="扩展名" required>
+            <Input
+              placeholder=".txt"
+              value={currentForm.targetValue}
+              onChange={(event) => update({ targetValue: event.target.value })}
+            />
+          </Form.Item>
+        ) : null}
+        <Form.Item label="位置">
+          <Select
+            options={[
+              { value: "", label: "默认" },
+              { value: "Top", label: "顶部" },
+              { value: "Bottom", label: "底部" }
+            ]}
+            value={currentForm.position}
+            onChange={(value) => update({ position: value as Position })}
+          />
+        </Form.Item>
+      </div>
+
+      <Form.Item label="程序或命令" required>
+        <Space.Compact block>
+          <Input
+            placeholder="C:\\Program Files\\App\\app.exe"
+            value={currentForm.executablePath}
+            onChange={(event) => update({ executablePath: event.target.value })}
+          />
+          <Tooltip title="选择程序">
+            <Button icon={<FolderOpenOutlined />} onClick={onChooseProgram} />
+          </Tooltip>
+        </Space.Compact>
+      </Form.Item>
+
+      <Form.Item label="参数">
+        <Input
+          placeholder="{target}"
+          value={currentForm.arguments}
+          onChange={(event) => update({ arguments: event.target.value })}
+        />
+      </Form.Item>
+
+      <Form.Item label="图标">
+        <Space.Compact block>
+          <Input
+            placeholder="留空使用程序图标"
+            value={currentForm.icon}
+            onChange={(event) => update({ icon: event.target.value })}
+          />
+          <Tooltip title="选择图标">
+            <Button icon={<PictureOutlined />} onClick={onChooseIcon} />
+          </Tooltip>
+        </Space.Compact>
+      </Form.Item>
+
+      <Space className="toggles" wrap>
+        <Checkbox checked={currentForm.extended} onChange={(event) => update({ extended: event.target.checked })}>
+          Shift 扩展菜单
+        </Checkbox>
+        <Checkbox checked={currentForm.disabled} onChange={(event) => update({ disabled: event.target.checked })}>
+          禁用
+        </Checkbox>
+      </Space>
+
+      <div className="preview">
+        <div>
+          <span>命令预览</span>
+          <code>{commandPreview}</code>
+        </div>
+        <Tag>{tokenFor(currentForm.targetKind)}</Tag>
+      </div>
+    </>
+  );
 
   const renderListItem = useCallback(
     (item: ContextItem) => (
@@ -630,17 +947,31 @@ function ContextMenuManager(): ReactNode {
       return renderDetails(selectedItem);
     }
 
-    const canToggle = Boolean(selectedItem?.canToggle);
-    const canDelete = Boolean(selectedItem?.canDelete);
+    if (!selectedItem) {
+      return (
+        <div className="details-panel empty-editor">
+          <Empty description="选择左侧菜单项，或点击右上角新建" image={<InboxOutlined className="empty-icon" />} />
+        </div>
+      );
+    }
+
+    const canToggle = selectedItem.canToggle;
+    const canDelete = selectedItem.canDelete;
 
     return (
       <Form className="editor-form" layout="vertical" onFinish={() => void saveItem()}>
         <div className="editor-head">
           <div>
-            <Title level={2}>{selectedItem ? "编辑菜单项" : "新建菜单项"}</Title>
-            <Text className="registry-path">{selectedItem ? selectedItem.registryPath : "HKCU\\Software\\Classes"}</Text>
+            <Title level={2}>编辑菜单项</Title>
+            <Text className="registry-path">{selectedItem.registryPath}</Text>
           </div>
-          <Space>
+          <Space className="editor-actions" wrap>
+            <Button disabled={!dirty} icon={<RollbackOutlined />} onClick={resetForm}>
+              还原
+            </Button>
+            <Button htmlType="submit" icon={<SaveOutlined />} type="primary">
+              保存
+            </Button>
             <Button
               disabled={!canToggle}
               icon={form.disabled ? <EyeOutlined /> : <EyeInvisibleOutlined />}
@@ -654,208 +985,161 @@ function ContextMenuManager(): ReactNode {
           </Space>
         </div>
 
-        <div className="form-grid">
-          <Form.Item label="菜单名称" required>
-            <Input
-              placeholder="例如：用 VS Code 打开"
-              value={form.label}
-              onChange={(event) => updateForm({ label: event.target.value })}
-            />
-          </Form.Item>
-          <Form.Item label="目标范围">
-            <Select
-              options={targetOptions.map((option) => ({ value: option.kind, label: option.label }))}
-              value={form.targetKind}
-              onChange={(value) => updateForm({ targetKind: value })}
-            />
-          </Form.Item>
-          {form.targetKind === "extension" ? (
-            <Form.Item label="扩展名" required>
-              <Input
-                placeholder=".txt"
-                value={form.targetValue}
-                onChange={(event) => updateForm({ targetValue: event.target.value })}
-              />
-            </Form.Item>
-          ) : null}
-          <Form.Item label="位置">
-            <Select
-              options={[
-                { value: "", label: "默认" },
-                { value: "Top", label: "顶部" },
-                { value: "Bottom", label: "底部" }
-              ]}
-              value={form.position}
-              onChange={(value) => updateForm({ position: value as Position })}
-            />
-          </Form.Item>
-        </div>
-
-        <Form.Item label="程序或命令" required>
-          <Space.Compact block>
-            <Input
-              placeholder="C:\\Program Files\\App\\app.exe"
-              value={form.executablePath}
-              onChange={(event) => updateForm({ executablePath: event.target.value })}
-            />
-            <Tooltip title="选择程序">
-              <Button icon={<FolderOpenOutlined />} onClick={() => void chooseProgram()} />
-            </Tooltip>
-          </Space.Compact>
-        </Form.Item>
-
-        <Form.Item label="参数">
-          <Input
-            placeholder="{target}"
-            value={form.arguments}
-            onChange={(event) => updateForm({ arguments: event.target.value })}
-          />
-        </Form.Item>
-
-        <Form.Item label="图标">
-          <Space.Compact block>
-            <Input
-              placeholder="留空使用程序图标"
-              value={form.icon}
-              onChange={(event) => updateForm({ icon: event.target.value })}
-            />
-            <Tooltip title="选择图标">
-              <Button icon={<PictureOutlined />} onClick={() => void chooseIcon()} />
-            </Tooltip>
-          </Space.Compact>
-        </Form.Item>
-
-        <Space className="toggles" wrap>
-          <Checkbox checked={form.extended} onChange={(event) => updateForm({ extended: event.target.checked })}>
-            Shift 扩展菜单
-          </Checkbox>
-          <Checkbox checked={form.disabled} onChange={(event) => updateForm({ disabled: event.target.checked })}>
-            禁用
-          </Checkbox>
-        </Space>
-
-        <div className="preview">
-          <div>
-            <span>命令预览</span>
-            <code>{previewCommand}</code>
-          </div>
-          <Tag>{tokenFor(form.targetKind)}</Tag>
-        </div>
-
-        <div className="form-footer">
-          <Button disabled={!dirty} icon={<RollbackOutlined />} onClick={resetForm}>
-            还原
-          </Button>
-          <Button htmlType="submit" icon={<SaveOutlined />} type="primary">
-            保存
-          </Button>
-        </div>
+        {renderFormFields(form, updateForm, previewCommand, () => void chooseProgram(), () => void chooseIcon())}
       </Form>
     );
   };
 
   return (
-    <Layout className="app-shell">
-      <Sider className="sidebar" theme="light" width={248}>
-        <div className="brand">
-          <div className="brand-mark">
-            <ToolOutlined />
+    <>
+      <Layout className="app-shell">
+        <Sider className="sidebar" theme="light" width={248}>
+          <div className="brand">
+            <div className="brand-mark">
+              <ToolOutlined />
+            </div>
+            <div>
+              <Title level={1}>右键菜单管理器</Title>
+              <Text>Windows Explorer</Text>
+            </div>
           </div>
-          <div>
-            <Title level={1}>右键菜单管理器</Title>
-            <Text>Windows Explorer</Text>
-          </div>
-        </div>
 
-        <Menu
-          className="filter-menu"
-          items={filters.map((filter) => ({
-            key: filter.id,
-            icon: filter.icon,
-            label: filter.label
-          }))}
-          mode="inline"
-          onClick={({ key }) => setFilterId(key as FilterId)}
-          selectedKeys={[filterId]}
-        />
+          <Menu
+            className="filter-menu"
+            items={sidebarItems}
+            mode="inline"
+            onClick={({ key }) => {
+              if (key === "settings") {
+                setActiveView("settings");
+                return;
+              }
+              setActiveView("manager");
+              setFilterId(key as FilterId);
+            }}
+            selectedKeys={[activeView === "settings" ? "settings" : filterId]}
+          />
 
-        <div className="stats">
-          <div>
-            <strong>{items.length}</strong>
-            <span>条目</span>
+          <div className="stats">
+            <div>
+              <strong>{items.length}</strong>
+              <span>条目</span>
+            </div>
+            <div>
+              <strong>{managedCount}</strong>
+              <span>本工具</span>
+            </div>
+            <div>
+              <strong>{disabledCount}</strong>
+              <span>禁用</span>
+            </div>
           </div>
-          <div>
-            <strong>{managedCount}</strong>
-            <span>本工具</span>
-          </div>
-          <div>
-            <strong>{disabledCount}</strong>
-            <span>禁用</span>
-          </div>
-        </div>
-      </Sider>
+        </Sider>
 
-      <Layout className="main-area">
-        <Header className="toolbar">
-          <div className="toolbar-filters">
-            <Input
-              allowClear
-              className="search-input"
-              placeholder="搜索菜单、类型、范围、命令、注册表路径、GUID"
-              prefix={<SearchOutlined />}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <Space className="scope-filter" size={8}>
-              <Text>目标范围</Text>
-              <Select
-                className="scope-select"
-                options={[
-                  { value: "all", label: `全部范围 (${items.length})` },
-                  ...scopeOptions.map((option) => ({
-                    value: option.key,
-                    label: `${option.label} (${option.count})`
-                  }))
-                ]}
-                value={targetScope}
-                onChange={setTargetScope}
-              />
+        <Layout className="main-area">
+          {activeView === "settings" ? (
+            <>
+              <Header className="toolbar">
+                <div className="toolbar-heading">
+                  <Title level={2}>设置</Title>
+                  <Text>Windows Explorer</Text>
+                </div>
+              </Header>
+              <SettingsPage notify={notify} requireTauriRuntime={requireTauriRuntime} />
+            </>
+          ) : (
+            <>
+              <Header className="toolbar">
+                <div className="toolbar-filters">
+                  <Input
+                    allowClear
+                    className="search-input"
+                    placeholder="搜索菜单、类型、范围、命令、注册表路径、GUID"
+                    prefix={<SearchOutlined />}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
+                <Space>
+                  <Tooltip title="刷新">
+                    <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void loadItems()} />
+                  </Tooltip>
+                  <Button icon={<PlusOutlined />} type="primary" onClick={createNewItem}>
+                    新建
+                  </Button>
+                </Space>
+              </Header>
+
+              <Content className="workspace">
+                <Card
+                  className="list-panel"
+                  styles={{ body: { padding: 0, minHeight: 0, flex: 1, overflow: "hidden" } }}
+                  title={
+                    <div className="list-title-bar">
+                      <span className="list-title-text">菜单项</span>
+                      <Select
+                        aria-label="目标范围"
+                        className="list-scope-select"
+                        options={scopeSelectOptions}
+                        value={targetScope}
+                        onChange={setTargetScope}
+                      />
+                    </div>
+                  }
+                  extra={<Text strong>{filteredItems.length}</Text>}
+                >
+                  <Spin spinning={loading}>
+                    <div className="item-list">
+                      {filteredItems.length ? (
+                        <List dataSource={filteredItems} renderItem={renderListItem} split={false} />
+                      ) : (
+                        <Empty description="没有匹配条目" image={<InboxOutlined className="empty-icon" />} />
+                      )}
+                    </div>
+                  </Spin>
+                </Card>
+
+                <Card className="editor-panel" styles={{ body: { padding: 0, minHeight: 0 } }}>
+                  {renderEditor()}
+                </Card>
+              </Content>
+            </>
+          )}
+        </Layout>
+      </Layout>
+      <Modal
+        className="create-modal"
+        footer={null}
+        onCancel={() => setCreateModalOpen(false)}
+        open={createModalOpen}
+        title={null}
+        width={760}
+      >
+        <Form className="editor-form create-form" layout="vertical" onFinish={() => void saveNewItem()}>
+          <div className="editor-head">
+            <div>
+              <Title level={2}>新建菜单项</Title>
+              <Text className="registry-path">HKCU\Software\Classes</Text>
+            </div>
+            <Space className="editor-actions" wrap>
+              <Button disabled={!newDirty} icon={<RollbackOutlined />} onClick={resetNewForm}>
+                还原
+              </Button>
+              <Button htmlType="submit" icon={<SaveOutlined />} type="primary">
+                保存
+              </Button>
             </Space>
           </div>
-          <Space>
-            <Tooltip title="刷新">
-              <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void loadItems()} />
-            </Tooltip>
-            <Button icon={<PlusOutlined />} type="primary" onClick={createNewItem}>
-              新建
-            </Button>
-          </Space>
-        </Header>
 
-        <Content className="workspace">
-          <Card
-            className="list-panel"
-            styles={{ body: { padding: 0, minHeight: 0, flex: 1, overflow: "hidden" } }}
-            title="菜单项"
-            extra={<Text strong>{filteredItems.length}</Text>}
-          >
-            <Spin spinning={loading}>
-              <div className="item-list">
-                {filteredItems.length ? (
-                  <List dataSource={filteredItems} renderItem={renderListItem} split={false} />
-                ) : (
-                  <Empty description="没有匹配条目" image={<InboxOutlined className="empty-icon" />} />
-                )}
-              </div>
-            </Spin>
-          </Card>
-
-          <Card className="editor-panel" styles={{ body: { padding: 0, minHeight: 0 } }}>
-            {renderEditor()}
-          </Card>
-        </Content>
-      </Layout>
-    </Layout>
+          {renderFormFields(
+            newForm,
+            updateNewForm,
+            newPreviewCommand,
+            () => void chooseNewProgram(),
+            () => void chooseNewIcon()
+          )}
+        </Form>
+      </Modal>
+    </>
   );
 }
 
