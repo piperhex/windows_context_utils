@@ -236,8 +236,9 @@ body {
 }
 
 .editor-panel > .ant-card-body {
-  overflow-x: hidden;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .list-panel .ant-card-head {
@@ -324,8 +325,8 @@ body {
 
 .filter-menu.ant-menu,
 .item-list,
-.editor-panel > .ant-card-body,
-.create-form.editor-form {
+.editor-scroll,
+.create-form-scroll {
   scrollbar-color: rgba(8, 125, 143, 0.48) rgba(220, 228, 232, 0.7);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -333,24 +334,24 @@ body {
 
 .filter-menu.ant-menu::-webkit-scrollbar,
 .item-list::-webkit-scrollbar,
-.editor-panel > .ant-card-body::-webkit-scrollbar,
-.create-form.editor-form::-webkit-scrollbar {
+.editor-scroll::-webkit-scrollbar,
+.create-form-scroll::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
 .filter-menu.ant-menu::-webkit-scrollbar-track,
 .item-list::-webkit-scrollbar-track,
-.editor-panel > .ant-card-body::-webkit-scrollbar-track,
-.create-form.editor-form::-webkit-scrollbar-track {
+.editor-scroll::-webkit-scrollbar-track,
+.create-form-scroll::-webkit-scrollbar-track {
   background: rgba(220, 228, 232, 0.7);
   border-radius: 999px;
 }
 
 .filter-menu.ant-menu::-webkit-scrollbar-thumb,
 .item-list::-webkit-scrollbar-thumb,
-.editor-panel > .ant-card-body::-webkit-scrollbar-thumb,
-.create-form.editor-form::-webkit-scrollbar-thumb {
+.editor-scroll::-webkit-scrollbar-thumb,
+.create-form-scroll::-webkit-scrollbar-thumb {
   background: rgba(8, 125, 143, 0.48);
   border: 2px solid rgba(220, 228, 232, 0.7);
   border-radius: 999px;
@@ -358,8 +359,8 @@ body {
 
 .filter-menu.ant-menu::-webkit-scrollbar-thumb:hover,
 .item-list::-webkit-scrollbar-thumb:hover,
-.editor-panel > .ant-card-body::-webkit-scrollbar-thumb:hover,
-.create-form.editor-form::-webkit-scrollbar-thumb:hover {
+.editor-scroll::-webkit-scrollbar-thumb:hover,
+.create-form-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(8, 125, 143, 0.68);
 }
 
@@ -448,21 +449,30 @@ body {
 
 .editor-form,
 .details-panel {
-  display: grid;
-  gap: 18px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   min-width: 0;
-  padding: 20px;
+  min-height: 0;
 }
 
 .editor-head {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 18px;
   min-width: 0;
-  padding-bottom: 14px;
+  padding: 20px 20px 14px;
   border-bottom: 1px solid var(--line);
+}
+
+.editor-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 20px 20px;
+  overflow: auto;
 }
 
 .editor-head > div:first-child {
@@ -544,7 +554,9 @@ body {
 }
 
 .empty-editor {
+  display: grid;
   height: 100%;
+  padding: 20px;
   place-items: center;
   align-content: center;
 }
@@ -564,18 +576,23 @@ body {
 }
 
 .create-form.editor-form {
+  display: flex;
+  flex-direction: column;
   max-height: min(78vh, 760px);
-  padding: 20px 22px 22px;
-  overflow: auto;
+  min-height: 0;
 }
 
 .create-form .editor-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: -20px -22px 0;
+  flex: 0 0 auto;
   padding: 20px 54px 14px 22px;
   background: var(--panel);
+}
+
+.create-form-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 22px 22px;
+  overflow: auto;
 }
 
 .breakable {
